@@ -8,35 +8,35 @@ motherboards, and other brands are the next step. It replaces Razer Synapse's
 lighting and the Razer Chroma SDK service, talks to Razer devices directly over
 USB HID, runs your own lighting profiles when you're not gaming, and lets
 Chroma-enabled games take over the lights. ASUS Aura motherboard lighting is
-driven the same way, with no Armoury Crate or OpenRGB needed. Games can connect
-through either the native SDK DLL or the REST API.
-
-```
- games (native)                    games / apps (REST)
- RzChromaSDK64.dll / RzChromaSDK.dll   http://localhost:54235/razer/chromasdk
-        │  (OpenChroma's drop-in DLL)          │
-        └──── named pipe ────┐   ┌─────────────┘
-                             ▼   ▼
-                     openchromad (service)
-       profiles · SDK sessions · compositor · web UI (127.0.0.1:54240)
-                             │
-          one writer thread per device, USB HID feature reports
-                             ▼
-   keyboard · mouse · mousepad · case · ARGB controller · motherboard
-```
+driven the same way, with no Armoury Crate or OpenRGB needed.
 
 ## Install
 
-From PowerShell:
+1. Download **OpenChroma-x.y.z-setup.exe** from the
+   [latest release](https://github.com/nickolasdeluca/open-chroma/releases/latest)
+   and run it. The setup isn't code-signed yet, so Windows SmartScreen may
+   say the publisher is unknown: choose **More info**, then **Run anyway**.
+2. If Razer Synapse is installed, leave **Stop and disable Razer's Chroma SDK
+   services** checked. Razer's services and OpenChroma can't share your
+   devices.
+3. Open **OpenChroma** from the Start menu. If anything still stands in the
+   way of your lights or games, the app says so and its **Setup check** page
+   fixes most of it with one click.
+
+Running the setup again updates OpenChroma. To remove it, use **Settings >
+Apps > Installed apps**. Your profiles and settings in
+`%ProgramData%\OpenChroma` are kept on update and uninstall.
+
+<details>
+<summary>Prefer PowerShell?</summary>
+
+This installs or updates the same way. It asks for administrator rights,
+downloads the latest release, checks its SHA-256 and asks whether to stop
+Razer's Chroma SDK services:
 
 ```powershell
 irm https://ndworks.dev/openchroma/install.ps1 | iex
 ```
-
-The same command updates an existing install. The installer asks for
-administrator rights, downloads the latest release and checks its SHA-256. If
-Razer's Chroma SDK services are running, it offers to stop them. It then
-installs the service, the desktop app and the SDK DLLs (see below).
 
 For a specific version, or to uninstall:
 
@@ -45,8 +45,7 @@ For a specific version, or to uninstall:
 & ([scriptblock]::Create((irm https://ndworks.dev/openchroma/install.ps1))) -Uninstall
 ```
 
-Your profiles and settings in `%ProgramData%\OpenChroma` are kept on update and
-uninstall.
+</details>
 
 ### Updates
 
@@ -80,110 +79,19 @@ ASUS motherboards with the Aura USB controller (vendor 0x0B05):
 | 0x18F3 | ROG Crosshair VIII Hero | 8 onboard (incl. 2 × 12 V), 2 ARGB × up to 120 |
 
 The board reports how many LEDs and headers it has, but not what is plugged
-into the ARGB headers. Set each header's LED count in the web UI. Boards that
-drive their LEDs over SMBus (most from before 2018) aren't supported. Armoury
+into the ARGB headers. Set each header's LED count in the web UI at
+`http://127.0.0.1:54240/`. Boards that drive their LEDs over SMBus (most from
+before 2018) aren't supported. Armoury
 Crate's lighting service can still take the board back; if the lights stop
-following OpenChroma, stop it (OpenChroma never does that for you).
+following OpenChroma, stop it (OpenChroma never does that for you; the app's
+Setup check tells you when it is running).
 
-Device protocol details (matrix sizes, transaction ids, which HID interface takes
-commands) come from [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) and
-[OpenRazer](https://github.com/openrazer/openrazer). To add a device, append an
-entry to `crates/razer-hid/src/devices.rs` (or `crates/asus-aura/src/lib.rs`)
-and a layout in `crates/openchroma/src/layout.rs`.
+Is your device missing? [Open an issue](https://github.com/nickolasdeluca/open-chroma/issues)
+with its name; support for more brands is the project's goal.
 
-## Releases
+## The app
 
-`.github/workflows/release.yml` builds, lints and tests every push and pull
-request. When a push to `main` contains releasable commits, it also tags
-`vX.Y.Z` and publishes a GitHub release. The release contains:
-
-- `OpenChroma-X.Y.Z-windows-x64.zip`: the binaries, `razer-services.ps1` and
-  the license texts
-- `install.ps1`
-- `SHA256SUMS.txt`
-
-The version comes from the Conventional Commits since the last tag
-(`scripts/release-version.sh`):
-
-| Commits since the last release | Next version |
-|---|---|
-| a breaking change (`feat!:` or a `BREAKING CHANGE:` footer) | major; minor while below 1.0 |
-| at least one `feat` | minor |
-| `fix` or `perf` | patch |
-| only `docs`, `chore`, `ci`, `refactor`, `test`, `build` | no release |
-
-The first release uses the version in `Cargo.toml`. To jump to a specific
-version, raise it in `Cargo.toml`; a higher manual version always wins. CI
-stamps the release version into the binaries, and `Cargo.toml` itself isn't
-changed by releases.
-
-## Building
-
-You need Rust (MSVC toolchain). From PowerShell:
-
-```powershell
-.\scripts\build.ps1
-```
-
-This puts `openchroma.exe`, `openchromad.exe`, `openchroma-app.exe`,
-`RzChromaSDK64.dll` and `RzChromaSDK.dll` in `dist\`. Keep them together; the
-CLI looks for the other files next to itself.
-
-The build cache in `target\` grows to several gigabytes. Once `dist\` is
-built, you can delete it with:
-
-```powershell
-.\scripts\clean.ps1
-```
-
-The next build then compiles everything again from scratch.
-
-## Switching from Synapse
-
-Synapse and OpenChroma both write to the same devices, and Razer's SDK service
-holds port 54235, so Razer's lighting stack needs to be stopped.
-
-1. Check that OpenChroma sees everything. This is read-only:
-   ```
-   dist\openchroma devices
-   ```
-2. Stop Razer's lighting stack from an **elevated** PowerShell. `stop` lasts until
-   reboot. `disable` keeps it off. `restore` undoes either one.
-   ```powershell
-   .\scripts\razer-services.ps1 stop
-   ```
-3. Install the OpenChroma service from an **elevated** terminal:
-   ```
-   dist\openchroma service install
-   ```
-4. Open **OpenChroma** from the Start menu.
-
-The service is named **OpenChroma** ("OpenChroma Lighting Service" in
-`services.msc`). The installer does the following:
-
-- copies the binaries to `C:\Program Files\OpenChroma`
-- registers the service to start at boot as LocalSystem, and to restart
-  automatically if it fails
-- lets signed-in users start and stop it without admin rights
-  (`openchroma service start|stop`)
-- puts OpenChroma's SDK DLLs in System32/SysWOW64, unless Razer's DLLs are
-  still there
-- adds an **OpenChroma** shortcut for the desktop app to the Start menu
-
-Run `service install` again after rebuilding to update the service. It stops
-the service, replaces the files and starts it again. `openchroma service
-uninstall` removes the service and keeps your config.
-
-On first start, OpenChroma imports the ARGB controller's channel layout (LED
-counts, fan groups, names) from Synapse's logs, because the controller can't
-report it.
-
-You can also run OpenChroma without the service. `openchroma run` runs it in a
-console, and `openchroma autostart on` starts it when you sign in.
-
-## The desktop app
-
-`openchroma-app.exe` is the main way to manage OpenChroma. It has these pages:
+Open **OpenChroma** from the Start menu. It has these pages:
 
 - **Lighting:** a live preview of every LED, plus your profiles, brightness, and
   whether games can take over.
@@ -191,165 +99,58 @@ console, and `openchroma autostart on` starts it when you sign in.
   give any device or ARGB channel its own effect, and paint single lights (or
   fill a whole device) with a color that stays put while the effect runs.
 - **ARGB channels:** set the LED count or the fan layout for each port, choose
-  the Chroma Link LED it shows in games, use Identify to flash a port white, and
+  the game zone it shows in games, use Identify to flash a port white, and
   remove a port you no longer use.
-- **Games:** see the game in control, choose which game canvas each device shows,
-  check the SDK DLL and REST API status, and allow or block each app that has
-  used Chroma.
+- **Games:** see the game in control, choose which part of a game's lighting
+  each device copies, check that games can reach OpenChroma, and allow or
+  block each app that has used Chroma.
 - **Devices:** restart a device's USB connection, now or whenever Windows
   starts.
 - **Setup check:** everything that keeps your lights or games from working,
   such as Razer's services still running, Razer's SDK DLLs or ARGB ports
   with no LEDs set, with a button that fixes most of them.
 
-The app is a client of the service's control API, so the service keeps working
-when the app is closed. If the service isn't running, the app offers to start
-it. The UI is built with [Slint](https://slint.dev) and its software renderer,
-so the app runs without WebView2 and without a GPU driver. That includes old
-Windows builds, VMs and Remote Desktop.
+The app only talks to the background service, so your lights keep running
+when it's closed. If the service isn't running, the app offers to start it.
+The app runs without a GPU driver or WebView2, including in VMs and over
+Remote Desktop.
 
-The service also still serves a basic web UI at `http://127.0.0.1:54240/`
-(`openchroma ui`).
+## Games
 
-## Letting games in
+Games made for Razer Chroma light up your devices through OpenChroma:
 
-**REST API games** (including many Unity, web, and newer titles) work as soon as
-OpenChroma owns port 54235. You don't need to install anything else.
+- **Web, Unity and many newer games** connect over the network to Chroma's
+  local port. They work as soon as Razer's services are stopped.
+- **Native games** load Razer's `RzChromaSDK64.dll` or `RzChromaSDK.dll`.
+  The installer puts OpenChroma's versions in their place, unless Razer's
+  are still there. Then the **Setup check** offers to swap them; Razer's are
+  backed up. A Synapse update may put Razer's back, and the Setup check will
+  show it.
 
-**Native SDK games** load `RzChromaSDK64.dll` (64-bit) or `RzChromaSDK.dll`
-(32-bit) by name. Install OpenChroma's DLLs in one of these places:
+A game lights only what it knows about: its keyboard lighting goes to your
+keyboard, its case and fan lighting to your fans, and so on. Everything the
+game doesn't light keeps showing your profile, and your profile comes back
+when the game closes. On the **Games** page you can choose what each device
+copies, keep a device on your profile, or block a game from the lights.
 
-```
-# system-wide (elevated; Razer's originals are backed up to %ProgramData%\OpenChroma\backup)
-dist\openchroma sdk install
-dist\openchroma sdk uninstall      # restores Razer's DLLs
+## Troubleshooting
 
-# a single game (Windows loads DLLs from the game folder first)
-dist\openchroma sdk install "D:\Games\SomeGame"
-dist\openchroma sdk uninstall "D:\Games\SomeGame"
+Start with the app's **Setup check** page. Beyond what it checks:
 
-dist\openchroma sdk status
-```
-
-Razer installers and updates may put their DLL back, so check `sdk status` after
-updating Synapse.
-
-The DLL never blocks the game. Effects go to a background thread. If the
-service restarts, the DLL reconnects within about 2 seconds and replays what
-the game was showing. If a game crashes, its session ends right away.
-
-### How game lighting maps to your devices
-
-Chroma SDK apps draw on per-category canvases. OpenChroma maps them like this:
-
-| Canvas                | Your hardware                                                   |
-|-----------------------|-----------------------------------------------------------------|
-| Keyboard 6×22         | BlackWidow Chroma V2, 1:1                                       |
-| Mouse 9×7             | Basilisk V3: logo (7,3), wheel (2,3), underglow around the edge |
-| Mousepad 20 (or 15)   | Goliathus: average of the pad's LEDs                            |
-| Chroma Link 5         | O11 strips and ARGB channels, spread over Link LEDs 1-4         |
-|                       | Motherboard: onboard LEDs on Link LED 0, headers over 1-4       |
-
-Any category a game doesn't draw on keeps showing your profile. For example,
-if a game only lights the keyboard, the fans keep their profile colors. On the
-app's Games page you can choose a different canvas for any device, or
-"Nothing" to keep that device on your profile during games. These choices are
-stored as `game_mapping` in the config. You can also pin each ARGB channel or
-motherboard header to a specific Chroma Link LED.
-
-The newest SDK session from an allowed app controls the lights. When it ends,
-the previous one takes over again, and when none are left, your profile comes
-back. A blocked app keeps running normally, but OpenChroma ignores its
-lighting. Apps are remembered in `%ProgramData%\OpenChroma\apps.json`.
-`openchroma sdk off` (or the app's toggle) blocks all games.
-
-## Profiles
-
-Edit profiles in the UI or in `%ProgramData%\OpenChroma\config.json`. The available
-effects are `off`, `static`, `breathing`, `spectrum`, `wave` (rainbow),
-`gradient`, `color_wave`, and `starlight`. A profile can override the effect for
-a device or zone:
-
-```json
-{
-  "name": "Desk",
-  "effect": { "type": "wave", "period": 4.0, "repeat": 1.0, "reverse": false },
-  "overrides": {
-    "keyboard": { "type": "static", "color": "#ffffff" },
-    "argb:6":   { "type": "breathing", "colors": ["#ff2000"], "period": 5.0 }
-  }
-}
-```
-
-Override keys are `keyboard`, `mouse`, `mousepad`, `case`, `argb`, `motherboard`,
-`case:1`-`case:4`, `argb:1`-`argb:6`, `motherboard:0` (onboard LEDs) and
-`motherboard:1` onwards (ARGB headers).
-
-`paint` sets single LEDs on top of the effect, per device id, row by row in the
-same order as the `preview` in `/api/status`; `null` leaves an LED to the
-effect:
-
-```json
-"paint": {
-  "keyboard": [[], [null, null, null, null, "#ff2040"]],
-  "mousepad": [["#ffffff"]]
-}
-```
-
-All effects run in software on every device, so the
-devices stay in sync. Nothing is written to device flash, so unplugging a device
-returns it to its own default.
-
-CLI shortcuts while the service runs: `openchroma status`,
-`openchroma profile "Ocean"`, and `openchroma brightness 40`.
-
-## Reliability
-
-These are the problems this project was built to fix:
-
-- Every device has its own writer thread, so one stalled device doesn't freeze
-  the others. Each device can take full frames at 55 fps or more.
-- Devices are rescanned every 2 s. If a write fails, that device is dropped and
-  reopened, which covers unplugging, USB resets, and sleep and resume.
-- The full frame is re-sent every 5 s even if nothing changed. This restores
-  lighting after a device resets itself.
-- Some controllers can come up from a power loss stuck on their own colors
-  while still accepting every command, which only a USB reconnect clears.
-  Devices listed in `restart_at_startup` in the config (the app's Devices
-  page) get their USB connection restarted when the service starts and when
-  Windows wakes up, before they get any lighting. Any device can also be
-  restarted by hand from that page.
-- If another OpenChroma instance is already running, the new one refuses to
-  start, so two instances never fight over the devices.
-- Logs go to `%ProgramData%\OpenChroma\openchroma.log`.
-
-## Control API
-
-The desktop app and the web UI are both clients of a small local HTTP API. It listens on `http://127.0.0.1:54240` only and answers only
-requests whose `Host` is `127.0.0.1` or `localhost`. Requests that change
-anything must send an `X-OpenChroma` header with any value. A web page on
-another site can't add that header without a CORS preflight, and the API never
-approves one.
-
-| Method & path        | Body / result                                                                 |
-|----------------------|-------------------------------------------------------------------------------|
-| `GET /api/status`    | devices (connected, firmware, live LED colors), SDK sessions, active profile, brightness |
-| `GET /api/config`    | full config (profiles, ARGB channels, motherboard headers, ...)               |
-| `PUT /api/config`    | replace the full config; it is validated, saved, and applied immediately     |
-| `POST /api/settings` | any of `{"active_profile": "...", "brightness": 0-100, "sdk_enabled": bool}` |
-| `POST /api/identify` | `{"target": "argb:4"}` flashes a device or zone white for up to 15 s; `{"target": null}` stops |
-| `POST /api/apps`     | `{"title": "...", "allowed": bool}` allows or blocks an app that has used the SDK |
-| `POST /api/restart`  | `{"device": "argb"}` restarts a device's USB connection, like replugging it; `202` once queued, `404` if no such device is connected |
-| `POST /api/fix`      | `{"problem": "sdk_dlls"}` puts OpenChroma's DLLs in System32/SysWOW64 (Razer's are backed up), `200` when done; `{"problem": "razer"}` stops and disables Razer's lighting stack with `razer-services.ps1`, `202` once started |
-| `GET /api/update`    | `current`, `latest`, `available`, release `url`, `state` (`idle`, `checking`, `downloading`, `installing`), `checked_at`, `check_error`, `error`; looks up GitHub when the last check is over 6 h old |
-| `POST /api/update`   | downloads, verifies and installs the latest release, which restarts the service; `409` if none is newer or one is already running |
-
-`GET /api/status` also reports each device's game canvas (`game`), whether its
-USB connection is being restarted (`restarting`) and why the last restart
-failed (`restart_error`), the apps that have used the SDK (`apps`), who
-provides the system SDK DLLs (`sdk_dlls`), which competing software is
-running (`conflicts`: `razer`, `armoury_crate`) and the current Identify target. It is cheap enough to poll several times a second for
-live previews, which is what the app does.
+- **The colors keep switching back to Razer's.** Razer Synapse is still
+  running. Quit it from the tray, and let the Setup check stop its services.
+- **A game doesn't light anything.** Make sure the game has its Razer Chroma
+  option turned on, isn't blocked on the **Games** page, and isn't one of the
+  games that only accept Razer's signed DLL (see below).
+- **Fans or strips stay dark.** Set how many LEDs each port drives on the
+  **ARGB channels** page. For motherboard headers, use the web UI at
+  `http://127.0.0.1:54240/`.
+- **The motherboard goes back to its own colors.** Armoury Crate's lighting
+  service took it back. Stop or uninstall it.
+- **A controller comes up stuck on its own colors after a power cut.** Turn
+  on **At startup** for it on the **Devices** page.
+- Still stuck? The log is in `%ProgramData%\OpenChroma\openchroma.log`.
+  Attach it to an [issue](https://github.com/nickolasdeluca/open-chroma/issues).
 
 ## Known limitations
 
@@ -362,24 +163,15 @@ live previews, which is what the app does.
   "off". The service doesn't see your key presses.
 - Only the HTTP REST endpoint is implemented. The HTTPS endpoint on
   `chromasdk.io:54236` isn't.
-- Basilisk V3 underglow LED order and the Chroma Link zone spread are best
-  guesses. If something lights up in the wrong place, adjust the tables in
-  `crates/openchroma/src/layout.rs`.
+- Basilisk V3 underglow LED order and how game zones spread over your fans
+  are best guesses. If something lights up in the wrong place, please open an issue.
 
-## Development
+## More
 
-```
-cargo test --workspace
-cargo run -p razer-hid --example probe          # read-only firmware/serial/effect query
-cargo run -p razer-hid --example bench          # frame throughput (changes lights)
-cargo run -p rzchromasdk --example smoke -- <path to DLL>   # LoadLibrary test against a running service
-```
-
-To test the REST API while Razer's service still owns 54235, set
-`OPENCHROMA_SDK_PORT` to another port before starting the service.
-
-For screenshots of the app, `OPENCHROMA_APP_PAGE` (0-5) opens a page and
-`OPENCHROMA_APP_SIZE` (for example `1280x820`) sets the window size.
+- [docs/advanced.md](docs/advanced.md): the command line, profiles in the
+  config file, how game lighting maps to your devices, the control API.
+- [CONTRIBUTING.md](CONTRIBUTING.md): building from source, adding devices,
+  releases.
 
 ## License
 

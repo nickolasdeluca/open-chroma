@@ -1,8 +1,10 @@
 # AGENTS.md
 
 Rules for working on OpenChroma. They apply to humans and AI agents alike;
-sections marked **Agents** add rules for AI agents. `README.md` covers what the
-project does and how to use it. This file covers how to change it.
+sections marked **Agents** add rules for AI agents. `README.md` is the user
+guide, `docs/advanced.md` the reference (CLI, config, control API) and
+`CONTRIBUTING.md` covers building and releases. This file covers how to
+change the project. Keep the README free of build steps and internals.
 
 ## Project map
 
@@ -17,7 +19,7 @@ Windows. It is a Cargo workspace:
 | `crates/openchroma`   | The service (`openchromad`), the CLI (`openchroma`), web UI (`assets/index.html`). |
 | `crates/rzchromasdk`  | Drop-in replacement for Razer's `RzChromaSDK64.dll` / `RzChromaSDK.dll`.   |
 | `crates/openchroma-app` | Desktop app (Slint, software renderer). UI in `ui/*.slint`; talks only to the control API. GPL-3.0. |
-| `scripts/`            | `build.ps1` (release build into `dist\`), `clean.ps1` (deletes `target\`), `razer-services.ps1`. |
+| `scripts/`            | `build.ps1` (release build into `dist\`), `clean.ps1` (deletes `target\`), `razer-services.ps1`, `install.ps1`, `openchroma.iss` (setup .exe). |
 
 Data flow: games → DLL → named pipe, or REST on `:54235` → SDK sessions →
 render loop → one writer thread per device → USB. Your profiles fill in
@@ -81,8 +83,8 @@ DLL target is `i686-pc-windows-msvc`. If you change `rzchromasdk` or
 - **The app must keep working without a GPU or WebView2.** Keep Slint on
   `renderer-software`, and don't add GPU-only renderers or web views.
 - **The control API is a public contract** for the UI and future apps. When an
-  endpoint changes, update the README's "Control API" table in the same
-  commit.
+  endpoint changes, update the "Control API" table in `docs/advanced.md` in
+  the same commit.
 - Code comments explain *why*. Match the surrounding style. Don't add
   dependencies when the standard library or an existing dependency does the
   job.
@@ -91,8 +93,8 @@ DLL target is `i686-pc-windows-msvc`. If you change `rzchromasdk` or
 
 - Releases are made only by CI (`.github/workflows/release.yml`). Never create
   `v*` tags or GitHub releases by hand.
-- The version comes from the commit types (see the README's "Releases"), so a
-  wrong type means a wrong version. Use `feat` only for user-visible features
+- The version comes from the commit types (see "Releases" in
+  `CONTRIBUTING.md`), so a wrong type means a wrong version. Use `feat` only for user-visible features
   and `fix` only for bug fixes. Mark breaking changes with `!`.
 - `scripts/install.ps1` is what users run with `irm | iex`. It must keep
   working in Windows PowerShell 5.1, must never call `exit` outside its
