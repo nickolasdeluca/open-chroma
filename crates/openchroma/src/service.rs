@@ -29,6 +29,10 @@ pub const NAME: &str = "OpenChroma";
 const DISPLAY_NAME: &str = "OpenChroma Lighting Service";
 const DESCRIPTION: &str = "Drives Razer Chroma devices and serves the Chroma SDK to games.";
 
+/// Where the setup .exe (scripts/openchroma.iss, by its AppId) registers
+/// OpenChroma with Windows' "Installed apps".
+const SETUP_UNINSTALL_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{53E8C27E-7358-48D7-94AD-EA1409B9ECA5}_is1";
+
 /// Files the service install copies from the CLI's folder.
 const FILES: [&str; 5] = ["openchromad.exe", "openchroma.exe", "openchroma-app.exe", install::DLL64, install::DLL32];
 
@@ -274,6 +278,14 @@ pub fn install() -> Result<Vec<String>, String> {
     match start_menu_shortcut(Some(&target.join("openchroma-app.exe"))) {
         Ok(()) => done.push("added OpenChroma to the Start menu".into()),
         Err(e) => done.push(format!("warning: could not add the Start menu shortcut: {e}")),
+    }
+
+    // When the setup .exe installed OpenChroma, keep the version Windows'
+    // "Installed apps" shows current after an in-app update. A script install
+    // has no entry, and must not get a half one.
+    if Command::new("reg").args(["query", SETUP_UNINSTALL_KEY]).output().is_ok_and(|o| o.status.success()) {
+        let _ =
+            Command::new("reg").args(["add", SETUP_UNINSTALL_KEY, "/v", "DisplayVersion", "/d", env!("CARGO_PKG_VERSION"), "/f"]).output();
     }
 
     // The service replaces sign-in autostart.

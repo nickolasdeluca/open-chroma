@@ -1,6 +1,7 @@
 # Build and test every push and pull request. Pushes to main that contain
 # releasable Conventional Commits (feat, fix, perf, breaking) also get a
-# version tag and a GitHub release with the Windows package and installer.
+# version tag and a GitHub release with the Windows package, the setup .exe
+# and the installer script.
 name: Build and release
 
 on:
@@ -75,6 +76,11 @@ jobs:
           # The installer learns which repository to download from here.
           (Get-Content scripts/install.ps1 -Raw).Replace('__REPO__', '${{ github.repository }}') |
             Set-Content out/install.ps1 -Encoding utf8 -NoNewline
+          # The setup .exe, for people who'd rather not paste a command.
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Qp "/DAppVersion=$version" scripts/openchroma.iss
+          if ($LASTEXITCODE) { throw 'Building the setup .exe failed' }
           Get-ChildItem out | Get-FileHash -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Set-Content out/SHA256SUMS.txt -Encoding ascii
@@ -92,7 +98,9 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           {
-            echo "Install or update from PowerShell:"
+            echo "**Download and run [OpenChroma-$VERSION-setup.exe](https://github.com/${{ github.repository }}/releases/download/v$VERSION/OpenChroma-$VERSION-setup.exe)** to install or update."
+            echo
+            echo "Or install or update from PowerShell:"
             echo
             echo '```powershell'
             echo "irm https://github.com/${{ github.repository }}/releases/latest/download/install.ps1 | iex"

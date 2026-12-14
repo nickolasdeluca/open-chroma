@@ -63,6 +63,18 @@ try {
     Get-Process openchroma-app -ErrorAction SilentlyContinue | Stop-Process -Force
 
     if ($Uninstall) {
+        # The setup .exe registered OpenChroma with Windows; let its own
+        # uninstaller remove it so that entry goes too.
+        $setupUninstaller = Join-Path $installDir 'unins000.exe'
+        if (Test-Path $setupUninstaller) {
+            Write-Step 'Removing OpenChroma'
+            $proc = Start-Process $setupUninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "The uninstaller failed (exit code $($proc.ExitCode))." }
+            # It hands off to a copy of itself in %TEMP%, which deletes it last.
+            for ($i = 0; $i -lt 60 -and (Test-Path $setupUninstaller); $i++) { Start-Sleep -Seconds 1 }
+            Write-Step 'OpenChroma was removed. Your settings remain in %ProgramData%\OpenChroma.'
+            return
+        }
         $cli = Join-Path $installDir 'openchroma.exe'
         if (-not (Test-Path $cli)) { throw "OpenChroma is not installed in $installDir." }
         # Run a copy so the uninstaller can delete the installed files.
