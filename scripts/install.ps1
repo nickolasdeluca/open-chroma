@@ -90,6 +90,20 @@ try {
         return
     }
 
+    # Razer's SDK service holds the Chroma SDK port and its stack writes to the
+    # same devices, so the two can't run together. Ask before the download,
+    # so the question doesn't come after the user has walked away.
+    $razer = Get-Service 'Razer Chroma SDK Server', 'Razer Chroma SDK Service' -ErrorAction SilentlyContinue | Where-Object Status -eq 'Running'
+    $stopRazer = $false
+    if ($razer) {
+        Write-Warning "Razer's Chroma SDK services are running. While they run, they fight OpenChroma for your devices and games stay on Razer's software."
+        $answer = Read-Host 'Stop and disable them? You can undo this later with razer-services.ps1 restore [Y/n]'
+        $stopRazer = $answer -notmatch '^(n|no)$'
+        if (-not $stopRazer) {
+            Write-Host 'Leaving them running. The OpenChroma app''s Setup check can stop them later.'
+        }
+    }
+
     $api = "https://api.github.com/repos/$Repo/releases/" + $(if ($Version -eq 'latest') { 'latest' } else { "tags/v$($Version.TrimStart('v'))" })
     Write-Step "Looking up the $Version release of $Repo"
     $release = Invoke-RestMethod $api -Headers @{ 'User-Agent' = 'openchroma-installer' }
@@ -109,15 +123,9 @@ try {
     $files = Join-Path $work 'files'
     Expand-Archive $zipPath $files
 
-    # Razer's SDK service holds the Chroma SDK port and its stack writes to the
-    # same devices, so the two can't run together.
-    $razer = Get-Service 'Razer Chroma SDK Server', 'Razer Chroma SDK Service' -ErrorAction SilentlyContinue | Where-Object Status -eq 'Running'
-    if ($razer) {
-        Write-Warning "Razer's Chroma SDK services are running. They compete with OpenChroma for your devices and for games."
-        $answer = Read-Host 'Stop and disable them now? You can undo this with razer-services.ps1 restore [y/N]'
-        if ($answer -match '^(y|yes)$') {
-            & (Join-Path $files 'razer-services.ps1') disable
-        }
+    if ($stopRazer) {
+        Write-Step 'Stopping Razer''s Chroma SDK services'
+        & (Join-Path $files 'razer-services.ps1') disable
     }
 
     Write-Step "Installing OpenChroma $($release.tag_name)"
