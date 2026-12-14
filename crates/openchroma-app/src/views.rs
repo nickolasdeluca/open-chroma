@@ -296,14 +296,8 @@ impl Views {
         ui.set_device_rows(ModelRc::from(v.device_rows.clone()));
         ui.set_zone_options(strings(&ZONE_OPTIONS));
         ui.set_mapping_options(strings(&MAPPING_OPTIONS));
-        ui.set_link_options(strings(&[
-            "Auto",
-            "Chroma Link LED 0",
-            "Chroma Link LED 1",
-            "Chroma Link LED 2",
-            "Chroma Link LED 3",
-            "Chroma Link LED 4",
-        ]));
+        // Chroma Link LEDs 0-4, numbered from 1 for people.
+        ui.set_link_options(strings(&["Auto", "Game zone 1", "Game zone 2", "Game zone 3", "Game zone 4", "Game zone 5"]));
 
         // Effect cards never change; their swatches show the effect, not the
         // profile's colors.
@@ -588,7 +582,7 @@ impl Views {
             "keyboard" => "Keyboard",
             "mouse" => "Mouse",
             "mousepad" => "Mousepad",
-            "chromalink" => "Chroma Link",
+            "chromalink" => "Case and fans",
             "headset" => "Headset",
             "keypad" => "Keypad",
             _ => "Device",
@@ -606,10 +600,9 @@ impl Views {
                     .filter(|d| d["game"].as_str().is_some_and(|g| cats.iter().any(|c| c == g)))
                     .filter_map(|d| d["name"].as_str().map(friendly))
                     .collect();
-                let kind = if s["client"]["kind"] == "rest" { "REST API" } else { "Native SDK" };
                 let minutes = s["seconds"].as_u64().unwrap_or(0) / 60;
                 ui.set_game_title(title.as_str().into());
-                ui.set_game_detail(format!("{kind} · controlling the lights for {minutes} min").into());
+                ui.set_game_detail(format!("Controlling the lights for {minutes} min").into());
                 ui.set_game_banner(if shown.is_empty() {
                     format!("{title} is connected but hasn't drawn on your devices yet.").into()
                 } else {
@@ -656,13 +649,12 @@ impl Views {
                 .flatten()
                 .map(|a| {
                     let title = a["title"].as_str().unwrap_or("?");
-                    let kind = if a["client"] == "rest" { "REST API" } else { "Native SDK" };
                     let when = if live.contains(&title) {
-                        "connected now".to_string()
+                        "Connected now".to_string()
                     } else {
-                        ago(now.saturating_sub(a["last_seen"].as_u64().unwrap_or(0)))
+                        format!("Last used {}", ago(now.saturating_sub(a["last_seen"].as_u64().unwrap_or(0))))
                     };
-                    AppRow { title: title.into(), detail: format!("{kind} · {when}").into(), allowed: a["allowed"] != false }
+                    AppRow { title: title.into(), detail: when.into(), allowed: a["allowed"] != false }
                 })
                 .collect(),
         );

@@ -20,7 +20,16 @@ pub const EFFECT_LABELS: [&str; 8] = ["Static", "Breathing", "Spectrum", "Rainbo
 pub const ZONE_OPTIONS: [&str; 7] = ["Profile effect", "Off", "Static", "Breathing", "Spectrum", "Rainbow wave", "Custom (config file)"];
 
 /// Game canvases a device can show, in the order of `MAPPING_OPTIONS`.
-pub const MAPPING_OPTIONS: [&str; 7] = ["Keyboard", "Mouse", "Mousepad", "Chroma Link", "Headset", "Keypad", "Nothing"];
+/// Named for what they light, not by Chroma SDK category ("Chroma Link").
+pub const MAPPING_OPTIONS: [&str; 7] = [
+    "Keyboard lighting",
+    "Mouse lighting",
+    "Mousepad lighting",
+    "Case and fan lighting",
+    "Headset lighting",
+    "Keypad lighting",
+    "My profile, not the game",
+];
 pub const MAPPING_SOURCES: [GameSource; 7] = [
     GameSource::Keyboard,
     GameSource::Mouse,
