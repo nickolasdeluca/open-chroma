@@ -309,6 +309,11 @@ fn handle_ui(mut req: Request, shared: &Shared) {
                 _ => reply(req, 400, json!({"error": "expected {\"title\": string, \"allowed\": bool}"})),
             }
         }
+        (Method::Post, "/api/fix") if trusted => {
+            let b = body(&mut req);
+            let (status, out) = fix(b["problem"].as_str());
+            reply(req, status, out)
+        }
         (Method::Get, "/api/update") => reply(req, 200, crate::update::status()),
         (Method::Post, "/api/update") if trusted => match crate::update::start() {
             Ok(()) => reply(req, 202, json!({"ok": true})),
@@ -319,19 +324,53 @@ fn handle_ui(mut req: Request, shared: &Shared) {
     }
 }
 
-/// DLL states change rarely and checking reads the files; status is polled
-/// several times a second, so cache for a few seconds.
-fn sdk_dlls() -> Value {
-    static CACHE: std::sync::Mutex<Option<(std::time::Instant, Value)>> = std::sync::Mutex::new(None);
-    let mut cache = lock(&CACHE);
+type Cache = std::sync::Mutex<Option<(std::time::Instant, Value)>>;
+
+/// DLL and service states change rarely and checking them costs file reads
+/// and service queries; status is polled several times a second, so cache
+/// them for a few seconds.
+fn cached(cache: &Cache, read: impl FnOnce() -> Value) -> Value {
+    let mut cache = lock(cache);
     if let Some((at, v)) = cache.as_ref() {
         if at.elapsed() < std::time::Duration::from_secs(5) {
             return v.clone();
         }
     }
-    let v = json!(crate::install::system_dll_states().into_iter().collect::<std::collections::BTreeMap<_, _>>());
+    let v = read();
     *cache = Some((std::time::Instant::now(), v.clone()));
     v
+}
+
+static SDK_DLLS: Cache = std::sync::Mutex::new(None);
+static CONFLICTS: Cache = std::sync::Mutex::new(None);
+
+fn sdk_dlls() -> Value {
+    cached(&SDK_DLLS, || json!(crate::install::system_dll_states().into_iter().collect::<std::collections::BTreeMap<_, _>>()))
+}
+
+/// `POST /api/fix`: the one-click fixes the app's setup check offers.
+fn fix(problem: Option<&str>) -> (u16, Value) {
+    match problem {
+        Some("sdk_dlls") => match crate::install::install_system() {
+            Ok(done) => {
+                *lock(&SDK_DLLS) = None;
+                (200, json!({"ok": true, "done": done}))
+            }
+            Err(e) => (500, json!({"error": e.to_string()})),
+        },
+        Some("razer") => {
+            // Stopping services takes seconds; don't hold up the control API.
+            thread::spawn(|| {
+                match crate::service::stop_razer() {
+                    Ok(()) => log::info!("stopped Razer's lighting stack on request"),
+                    Err(e) => log::warn!("could not stop Razer's lighting stack: {e}"),
+                }
+                *lock(&CONFLICTS) = None;
+            });
+            (202, json!({"ok": true}))
+        }
+        _ => (400, json!({"error": "expected {\"problem\": \"sdk_dlls\" or \"razer\"}"})),
+    }
 }
 
 pub fn status(shared: &Shared) -> Value {
@@ -364,6 +403,7 @@ pub fn status(shared: &Shared) -> Value {
         "sdk_port_bound": SDK_PORT_BOUND.load(Ordering::SeqCst),
         "sdk_port": sdk_port(),
         "sdk_dlls": sdk_dlls(),
+        "conflicts": cached(&CONFLICTS, || json!(crate::service::conflicts())),
         "apps": lock(&shared.apps).list(),
         "identify": lock(&shared.identify).as_ref().map(|(t, _)| t.clone()),
     })

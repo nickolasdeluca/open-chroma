@@ -22,6 +22,7 @@ use views::Views;
 
 slint::include_modules!();
 
+const SUPPORTED_DEVICES: &str = "https://github.com/nickolasdeluca/open-chroma#supported-devices";
 const POLL_INTERVAL: Duration = Duration::from_millis(120);
 /// The config changes rarely; fetch it less often than status.
 const CONFIG_EVERY: u32 = 5;
@@ -34,6 +35,7 @@ enum Command {
     AllowApp(String, bool),
     Identify(Option<String>),
     Restart(String),
+    Fix(String),
     Update,
 }
 
@@ -122,6 +124,13 @@ fn writer(rx: Receiver<Command>, ui: Weak<AppWindow>) {
                 }
                 Command::Identify(target) => client::request("app", "POST", "/api/identify", Some(&json!({"target": target}))),
                 Command::Restart(device) => client::request("app", "POST", "/api/restart", Some(&json!({"device": device}))),
+                Command::Fix(problem) => {
+                    let result = client::request("app", "POST", "/api/fix", Some(&json!({"problem": problem})));
+                    if result.is_ok() {
+                        toast(&ui, if problem == "razer" { "Stopping Razer's services…" } else { "Done" }.into());
+                    }
+                    result
+                }
                 Command::Config(_) | Command::Update => unreachable!(),
             });
         }
@@ -254,7 +263,7 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     let ui = AppWindow::new()?;
-    // Development aids for screenshots: open on a page (0-4) and/or at a
+    // Development aids for screenshots: open on a page (0-5) and/or at a
     // size ("1280x820").
     if let Some(page) = std::env::var("OPENCHROMA_APP_PAGE").ok().and_then(|p| p.parse().ok()) {
         ui.set_page(page);
@@ -411,6 +420,21 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     on!(on_restart_device, |app, id: slint::SharedString| {
         let _ = app.writer.send(Command::Restart(id.to_string()));
+    });
+    on!(on_fix, |app, fix: slint::SharedString| {
+        match fix.as_str() {
+            "argb" => {
+                if let Some(ui) = app.ui.upgrade() {
+                    ui.set_page(2);
+                }
+            }
+            "devices" => {
+                let _ = std::process::Command::new("explorer").arg(SUPPORTED_DEVICES).spawn();
+            }
+            _ => {
+                let _ = app.writer.send(Command::Fix(fix.to_string()));
+            }
+        }
     });
     on!(on_update_now, |app| {
         app.updating_from = app.status["version"].as_str().map(str::to_owned);

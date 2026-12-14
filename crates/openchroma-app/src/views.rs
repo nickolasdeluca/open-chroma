@@ -247,6 +247,7 @@ pub struct Views {
     port_rows: [Rc<VecModel<PortEdit>>; 2],
     mapping: Rc<VecModel<MappingRow>>,
     checks: Rc<VecModel<CheckRow>>,
+    health: Rc<VecModel<CheckRow>>,
     apps: Rc<VecModel<AppRow>>,
     game_devices: Rc<VecModel<SharedString>>,
     device_rows: Rc<VecModel<DeviceRow>>,
@@ -272,6 +273,7 @@ impl Views {
             port_rows: [Rc::new(VecModel::default()), Rc::new(VecModel::default())],
             mapping: Rc::new(VecModel::default()),
             checks: Rc::new(VecModel::default()),
+            health: Rc::new(VecModel::default()),
             apps: Rc::new(VecModel::default()),
             game_devices: Rc::new(VecModel::default()),
             device_rows: Rc::new(VecModel::default()),
@@ -288,6 +290,7 @@ impl Views {
         )));
         ui.set_mapping(ModelRc::from(v.mapping.clone()));
         ui.set_checks(ModelRc::from(v.checks.clone()));
+        ui.set_health(ModelRc::from(v.health.clone()));
         ui.set_apps(ModelRc::from(v.apps.clone()));
         ui.set_game_devices(ModelRc::from(v.game_devices.clone()));
         ui.set_device_rows(ModelRc::from(v.device_rows.clone()));
@@ -402,6 +405,7 @@ impl Views {
         self.refresh_editor(ui, state, config, &keyboard, &case, &devices);
         self.refresh_ports(ui, state, status, &argb);
         self.refresh_games(ui, config, status, &devices);
+        self.refresh_checks(ui, config, status, &devices);
         self.refresh_devices(config, &devices);
     }
 
@@ -642,41 +646,6 @@ impl Views {
                 .collect(),
         );
 
-        // Keep details to one line; the card can't grow for wrapped text.
-        let dll = |name: &str, label: &str, folder: &str| {
-            let state = status["sdk_dlls"][name].as_str();
-            CheckRow {
-                label: label.into(),
-                ok: state == Some("openchroma"),
-                detail: match state {
-                    Some("openchroma") => format!("OpenChroma's {name} is in {folder}"),
-                    Some("razer") => "Razer's DLL is installed; run `openchroma sdk install`".to_string(),
-                    Some(_) => format!("{name} is missing; run `openchroma sdk install`"),
-                    None => "Unknown; update the service".to_string(),
-                }
-                .into(),
-            }
-        };
-        let port = status["sdk_port"].as_u64().unwrap_or(54235);
-        let rest = CheckRow {
-            label: "Web and Unity games".into(),
-            ok: status["sdk_port_bound"] == true,
-            detail: if status["sdk_port_bound"] == true {
-                format!("REST API listening on port {port}")
-            } else {
-                format!("Port {port} is taken (Razer's SDK service?)")
-            }
-            .into(),
-        };
-        sync(
-            &self.checks,
-            vec![
-                dll("RzChromaSDK64.dll", "Native games (64-bit)", "System32"),
-                dll("RzChromaSDK.dll", "Native games (32-bit)", "SysWOW64"),
-                rest,
-            ],
-        );
-
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let live: Vec<&str> = sessions.iter().filter_map(|s| s["title"].as_str()).collect();
         sync(
@@ -697,6 +666,112 @@ impl Views {
                 })
                 .collect(),
         );
+    }
+    /// The setup check, and the game connection checks the Games page shows
+    /// from it. Each problem names the fix the app can apply (see `fix` in
+    /// main.rs), or none.
+    fn refresh_checks(&mut self, ui: &AppWindow, config: &Config, status: &Value, devices: &[&Value]) {
+        let row = |label: &str, ok: bool, detail: String, action: &str, fix: &str| CheckRow {
+            label: label.into(),
+            ok,
+            detail: detail.into(),
+            action: if ok { "".into() } else { action.into() },
+            fix: fix.into(),
+        };
+        let conflict = |name: &str| status["conflicts"].as_array().is_some_and(|c| c.iter().any(|v| v == name));
+        let razer = conflict("razer");
+        let connected = |id: &str| devices.iter().any(|d| d["id"] == id && d["connected"] == true);
+
+        // Keep details to one line on the Games page; its card can't grow.
+        let dll = |name: &str, label: &str, folder: &str| {
+            let state = status["sdk_dlls"][name].as_str();
+            let detail = match state {
+                Some("openchroma") => format!("OpenChroma's {name} is in {folder}"),
+                Some("razer") => "Razer's version is installed, so games talk to Razer".to_string(),
+                Some(_) => format!("{name} is missing from {folder}"),
+                None => "Unknown; update the service".to_string(),
+            };
+            row(label, state == Some("openchroma"), detail, if state.is_some() { "Install OpenChroma's" } else { "" }, "sdk_dlls")
+        };
+        let port = status["sdk_port"].as_u64().unwrap_or(54235);
+        let bound = status["sdk_port_bound"] == true;
+        let rest = row(
+            "Web and Unity games",
+            bound,
+            if bound {
+                format!("Listening for games on port {port}")
+            } else if razer {
+                format!("Razer's SDK service is using port {port}")
+            } else {
+                format!("Another program is using port {port}")
+            },
+            if razer { "Stop Razer's services" } else { "" },
+            "razer",
+        );
+        let games = vec![
+            dll("RzChromaSDK64.dll", "Native games (64-bit)", "System32"),
+            dll("RzChromaSDK.dll", "Native games (32-bit)", "SysWOW64"),
+            rest,
+        ];
+
+        let found = devices.iter().filter(|d| d["connected"] == true).count();
+        let mut health = vec![
+            row(
+                "Devices",
+                found > 0,
+                if found > 0 {
+                    format!("{found} connected")
+                } else {
+                    "No supported device is connected. Check the list of supported devices.".into()
+                },
+                "Supported devices",
+                "devices",
+            ),
+            row(
+                "Razer Synapse",
+                !razer,
+                if razer {
+                    "Razer's lighting services are running and compete with OpenChroma for your devices and games.".into()
+                } else {
+                    "Not running".into()
+                },
+                "Stop and disable them",
+                "razer",
+            ),
+        ];
+        if connected("motherboard") {
+            let armoury = conflict("armoury_crate");
+            health.push(row(
+                "Armoury Crate",
+                !armoury,
+                if armoury {
+                    "Its lighting service (LightingService) can take your motherboard back. Stop it in Windows Services, or uninstall Armoury Crate.".into()
+                } else {
+                    "Not running".into()
+                },
+                "",
+                "",
+            ));
+        }
+        if connected("argb") {
+            let set_up = config.argb_channels.iter().any(|c| c.leds > 0);
+            health.push(row(
+                "ARGB ports",
+                set_up,
+                if set_up {
+                    "Set up".into()
+                } else {
+                    "The controller can't tell what's plugged in, so your fans stay dark until you set how many LEDs each port drives."
+                        .into()
+                },
+                "Set up ports",
+                "argb",
+            ));
+        }
+        health.extend(games.iter().cloned());
+        ui.set_problems(health.iter().filter(|c| !c.ok).count() as i32);
+        sync(&self.health, health);
+        sync(&self.checks, games);
     }
 }
 

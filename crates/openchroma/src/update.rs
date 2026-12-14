@@ -162,7 +162,7 @@ fn system32(exe: &str) -> PathBuf {
 }
 
 /// Run a Windows tool without a console window; its stdout on success.
-fn run(exe: &str, args: &[&str]) -> Result<Vec<u8>, String> {
+pub(crate) fn run(exe: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     let out = Command::new(system32(exe))
         .args(args)
         .stdin(Stdio::null())

@@ -183,7 +183,7 @@ console, and `openchroma autostart on` starts it when you sign in.
 
 ## The desktop app
 
-`openchroma-app.exe` is the main way to manage OpenChroma. It has four pages:
+`openchroma-app.exe` is the main way to manage OpenChroma. It has these pages:
 
 - **Lighting:** a live preview of every LED, plus your profiles, brightness, and
   whether games can take over.
@@ -196,6 +196,11 @@ console, and `openchroma autostart on` starts it when you sign in.
 - **Games:** see the game in control, choose which game canvas each device shows,
   check the SDK DLL and REST API status, and allow or block each app that has
   used Chroma.
+- **Devices:** restart a device's USB connection, now or whenever Windows
+  starts.
+- **Setup check:** everything that keeps your lights or games from working,
+  such as Razer's services still running, Razer's SDK DLLs or ARGB ports
+  with no LEDs set, with a button that fixes most of them.
 
 The app is a client of the service's control API, so the service keeps working
 when the app is closed. If the service isn't running, the app offers to start
@@ -335,13 +340,15 @@ approves one.
 | `POST /api/identify` | `{"target": "argb:4"}` flashes a device or zone white for up to 15 s; `{"target": null}` stops |
 | `POST /api/apps`     | `{"title": "...", "allowed": bool}` allows or blocks an app that has used the SDK |
 | `POST /api/restart`  | `{"device": "argb"}` restarts a device's USB connection, like replugging it; `202` once queued, `404` if no such device is connected |
+| `POST /api/fix`      | `{"problem": "sdk_dlls"}` puts OpenChroma's DLLs in System32/SysWOW64 (Razer's are backed up), `200` when done; `{"problem": "razer"}` stops and disables Razer's lighting stack with `razer-services.ps1`, `202` once started |
 | `GET /api/update`    | `current`, `latest`, `available`, release `url`, `state` (`idle`, `checking`, `downloading`, `installing`), `checked_at`, `check_error`, `error`; looks up GitHub when the last check is over 6 h old |
 | `POST /api/update`   | downloads, verifies and installs the latest release, which restarts the service; `409` if none is newer or one is already running |
 
 `GET /api/status` also reports each device's game canvas (`game`), whether its
 USB connection is being restarted (`restarting`) and why the last restart
 failed (`restart_error`), the apps that have used the SDK (`apps`), who
-provides the system SDK DLLs (`sdk_dlls`) and the current Identify target. It is cheap enough to poll several times a second for
+provides the system SDK DLLs (`sdk_dlls`), which competing software is
+running (`conflicts`: `razer`, `armoury_crate`) and the current Identify target. It is cheap enough to poll several times a second for
 live previews, which is what the app does.
 
 ## Known limitations
@@ -371,7 +378,7 @@ cargo run -p rzchromasdk --example smoke -- <path to DLL>   # LoadLibrary test a
 To test the REST API while Razer's service still owns 54235, set
 `OPENCHROMA_SDK_PORT` to another port before starting the service.
 
-For screenshots of the app, `OPENCHROMA_APP_PAGE` (0-3) opens a page and
+For screenshots of the app, `OPENCHROMA_APP_PAGE` (0-5) opens a page and
 `OPENCHROMA_APP_SIZE` (for example `1280x820`) sets the window size.
 
 ## License

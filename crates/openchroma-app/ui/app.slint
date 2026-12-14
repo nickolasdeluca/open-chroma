@@ -1,5 +1,5 @@
-// The OpenChroma desktop app. Five pages behind a sidebar: Lighting (home),
-// Profile editor, ARGB channels, Games and Devices. All data comes from the
+// The OpenChroma desktop app. Six pages behind a sidebar: Lighting (home),
+// Profile editor, ARGB channels, Games, Devices and Setup check. All data comes from the
 // Rust side, which mirrors the service's control API.
 
 import { ScrollView, ComboBox } from "std-widgets.slint";
@@ -84,6 +84,9 @@ export struct CheckRow {
     label: string,
     detail: string,
     ok: bool,
+    // The fix button's text ("" for none) and what it fixes, for `fix`.
+    action: string,
+    fix: string,
 }
 
 export struct AppRow {
@@ -106,6 +109,8 @@ component NavItem inherits Rectangle {
     in property <string> label;
     in property <string> icon;
     in property <bool> active;
+    // A count of things that need attention; hidden at 0.
+    in property <int> badge;
     callback clicked;
     accessible-role: button;
     accessible-label: label;
@@ -126,6 +131,17 @@ component NavItem inherits Rectangle {
             vertical-alignment: center;
             color: root.active ? Theme.text : Theme.text2;
             font-weight: root.active ? 500 : 400;
+            horizontal-stretch: 1;
+        }
+        if root.badge > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: max(20px, badge-text.preferred-width + 10px);
+                height: 20px;
+                border-radius: 10px;
+                background: Theme.warn;
+                badge-text := Text { text: root.badge; color: Theme.bg; font-size: 12px; font-weight: 600; }
+            }
         }
     }
     touch := TouchArea {
@@ -500,6 +516,30 @@ component SetupPreview inherits VerticalLayout {
     }
 }
 
+// Rows of checks, each with a fix button when the app can fix it.
+component CheckList inherits VerticalLayout {
+    in property <[CheckRow]> rows;
+    callback fix(string);
+    spacing: 12px;
+    for c in root.rows: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 2px;
+            Icon { name: c.ok ? "check" : "warn"; tint: c.ok ? Theme.accent : Theme.warn; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Text { text: c.label; color: Theme.text; }
+            Label { text: c.detail; wrap: word-wrap; }
+        }
+        if c.action != "": VerticalLayout {
+            alignment: center;
+            Button { text: c.action; height-hint: 32px; clicked => { root.fix(c.fix); } }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "OpenChroma";
     icon: @image-url("icon.png");
@@ -512,7 +552,7 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
 
     // Navigation: 0 Lighting, 1 Profile editor, 2 ARGB channels, 3 Games,
-    // 4 Devices.
+    // 4 Devices, 5 Setup check.
     in-out property <int> page: 0;
 
     // Service
@@ -614,6 +654,12 @@ export component AppWindow inherits Window {
     callback set-mapping(string, int);
     callback set-app-allowed(string, bool);
 
+    // Setup check: everything that keeps lights or games from working, and
+    // how many of those checks fail.
+    in property <[CheckRow]> health;
+    in property <int> problems;
+    callback fix(string);
+
     // Devices
     in property <[DeviceRow]> device-rows;
     callback set-restart-at-startup(string, bool);
@@ -655,6 +701,7 @@ export component AppWindow inherits Window {
                     NavItem { label: "Games"; icon: "games"; active: root.page == 3; clicked => { root.page = 3; } }
                     NavItem { label: "ARGB channels"; icon: "argb"; active: root.page == 2; clicked => { root.page = 2; } }
                     NavItem { label: "Devices"; icon: "devices"; active: root.page == 4; clicked => { root.page = 4; } }
+                    NavItem { label: "Setup check"; icon: "health"; badge: root.problems; active: root.page == 5; clicked => { root.page = 5; } }
                 }
                 Rectangle { vertical-stretch: 1; }
                 if root.online && root.update-version != "": Rectangle {
@@ -774,6 +821,28 @@ export component AppWindow inherits Window {
                                         toggled(v) => { root.set-games-allowed(v); }
                                     }
                                 }
+                            }
+                        }
+
+                        if root.problems > 0: Rectangle {
+                            border-radius: 12px;
+                            background: Theme.panel;
+                            border-width: 1px;
+                            border-color: Theme.warn;
+                            HorizontalLayout {
+                                padding: 14px;
+                                padding-left: 18px;
+                                padding-right: 18px;
+                                spacing: 12px;
+                                VerticalLayout { alignment: center; Icon { name: "warn"; tint: Theme.warn; } }
+                                Text {
+                                    text: root.problems == 1 ? "One thing in your setup needs attention." : root.problems + " things in your setup need attention.";
+                                    vertical-alignment: center;
+                                    color: Theme.text;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
+                                LinkButton { text: "Review"; clicked => { root.page = 5; } }
                             }
                         }
 
@@ -1473,19 +1542,7 @@ export component AppWindow inherits Window {
                                         padding: 20px;
                                         spacing: 12px;
                                         Heading { text: "Game connections"; }
-                                        for c in root.checks: HorizontalLayout {
-                                            spacing: 10px;
-                                            VerticalLayout {
-                                                alignment: start;
-                                                padding-top: 2px;
-                                                Icon { name: c.ok ? "check" : "games"; tint: c.ok ? Theme.accent : Theme.warn; }
-                                            }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                Text { text: c.label; color: Theme.text; }
-                                                Label { text: c.detail; wrap: word-wrap; }
-                                            }
-                                        }
+                                        CheckList { rows: root.checks; fix(f) => { root.fix(f); } }
                                     }
                                 }
                                 Card {
@@ -1573,6 +1630,29 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    // ======================================================= Setup check
+                    if root.page == 5: VerticalLayout {
+                        spacing: 22px;
+                        VerticalLayout {
+                            spacing: 6px;
+                            PageHeader { eyebrow: "TROUBLESHOOTING"; title: "Setup check"; }
+                            Text {
+                                text: root.problems == 0
+                                    ? "Everything is in place: OpenChroma has your devices, and games can reach it."
+                                    : "These keep your lights or games from working. Most have a button that fixes them.";
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                                max-width: 620px;
+                            }
+                        }
+                        Card {
+                            VerticalLayout {
+                                padding: 20px;
+                                CheckList { rows: root.health; fix(f) => { root.fix(f); } }
                             }
                         }
                     }

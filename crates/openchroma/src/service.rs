@@ -381,6 +381,44 @@ pub fn stop() -> Result<String, String> {
     control(false)
 }
 
+/// Other software that fights OpenChroma for the devices, if its services
+/// are running: "razer" (its SDK stack also holds the REST port) and
+/// "armoury_crate" (its lighting service takes the motherboard back).
+pub fn conflicts() -> Vec<&'static str> {
+    // Names as in razer-services.ps1, which is what `stop_razer` runs.
+    const RAZER: [&str; 4] =
+        ["Razer Chroma SDK Server", "Razer Chroma SDK Service", "Razer Chroma SDK Diagnostic Service", "Razer Chroma Stream Server"];
+    const ARMOURY: [&str; 1] = ["LightingService"];
+    let Ok(manager) = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT) else { return Vec::new() };
+    let running = |name: &&str| {
+        manager
+            .open_service(name, ServiceAccess::QUERY_STATUS)
+            .and_then(|s| s.query_status())
+            .is_ok_and(|s| s.current_state != ServiceState::Stopped)
+    };
+    let mut found = Vec::new();
+    if RAZER.iter().any(running) {
+        found.push("razer");
+    }
+    if ARMOURY.iter().any(running) {
+        found.push("armoury_crate");
+    }
+    found
+}
+
+/// Stop and disable Razer's lighting stack with the `razer-services.ps1`
+/// the installer put next to the service, so `restore` can undo it. That
+/// copy lives under Program Files, which users can't change.
+pub fn stop_razer() -> Result<(), String> {
+    let script = install_dir().join("razer-services.ps1");
+    if !script.exists() {
+        return Err(format!("{} not found; reinstall OpenChroma", script.display()));
+    }
+    let script = script.display().to_string();
+    crate::update::run(r"WindowsPowerShell\v1.0\powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &script, "disable"])
+        .map(|_| ())
+}
+
 /// `None` if the service is not installed.
 pub fn state() -> Result<Option<ServiceState>, String> {
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT).map_err(describe)?;
